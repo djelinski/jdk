@@ -403,83 +403,76 @@ public class SSLFlowDelegate {
                 int len;
                 boolean complete = false;
                 while (readBuf.remaining() > (len = minBytesRequired)) {
+                    EngineResult result;
+                    readBufferLock.lock();
                     try {
-                        EngineResult result;
+                        complete = this.completing;
+                        if (debugr.on()) debugr.log("Unwrapping: %s", readBuf.remaining());
+                        // Unless there is a BUFFER_UNDERFLOW, we should try to
+                        // unwrap any number of bytes. Set minBytesRequired to 0:
+                        // we only need to do that if minBytesRequired is not already 0.
+                        len = len > 0 ? minBytesRequired = 0 : len;
+                        result = unwrapBuffer(readBuf);
+                        len = readBuf.remaining();
+                        if (debugr.on()) {
+                            debugr.log("Unwrapped: result: %s", result.result);
+                            debugr.log("Unwrapped: consumed: %s", result.bytesConsumed());
+                        }
+                    } finally {
+                        readBufferLock.unlock();
+                    }
+                    if (result.bytesProduced() > 0) {
+                        if (debugr.on())
+                            debugr.log("sending %d", result.bytesProduced());
+                        count.addAndGet(result.bytesProduced());
+                        outgoing(result.destBuffer, false);
+                    }
+                    if (result.status() == Status.BUFFER_UNDERFLOW) {
+                        if (debugr.on()) debugr.log("BUFFER_UNDERFLOW");
+                        // not enough data in the read buffer...
+                        // no need to try to unwrap again unless we get more bytes
+                        // than minBytesRequired = len in the read buffer.
                         readBufferLock.lock();
                         try {
-                            complete = this.completing;
-                            if (debugr.on()) debugr.log("Unwrapping: %s", readBuf.remaining());
-                            // Unless there is a BUFFER_UNDERFLOW, we should try to
-                            // unwrap any number of bytes. Set minBytesRequired to 0:
-                            // we only need to do that if minBytesRequired is not already 0.
-                            len = len > 0 ? minBytesRequired = 0 : len;
-                            result = unwrapBuffer(readBuf);
-                            len = readBuf.remaining();
-                            if (debugr.on()) {
-                                debugr.log("Unwrapped: result: %s", result.result);
-                                debugr.log("Unwrapped: consumed: %s", result.bytesConsumed());
+                            minBytesRequired = len;
+                            // more bytes could already have been added...
+                            assert readBuf.remaining() >= len;
+                            // check if we have received some data, and if so
+                            // we can just re-spin the loop
+                            if (readBuf.remaining() > len) continue;
+                            else if (this.completing) {
+                                if (debug.on()) {
+                                    debugr.log("BUFFER_UNDERFLOW with EOF," +
+                                            " %d bytes non decrypted.", len);
+                                }
+                                // The channel won't send us any more data, and
+                                // we are in underflow: we need to fail.
+                                throw new IOException("BUFFER_UNDERFLOW with EOF, "
+                                        + len + " bytes non decrypted.");
                             }
                         } finally {
                             readBufferLock.unlock();
                         }
-                        if (result.bytesProduced() > 0) {
-                            if (debugr.on())
-                                debugr.log("sending %d", result.bytesProduced());
-                            count.addAndGet(result.bytesProduced());
-                            outgoing(result.destBuffer, false);
-                        }
-                        if (result.status() == Status.BUFFER_UNDERFLOW) {
-                            if (debugr.on()) debugr.log("BUFFER_UNDERFLOW");
-                            // not enough data in the read buffer...
-                            // no need to try to unwrap again unless we get more bytes
-                            // than minBytesRequired = len in the read buffer.
-                            readBufferLock.lock();
-                            try {
-                                minBytesRequired = len;
-                                // more bytes could already have been added...
-                                assert readBuf.remaining() >= len;
-                                // check if we have received some data, and if so
-                                // we can just re-spin the loop
-                                if (readBuf.remaining() > len) continue;
-                                else if (this.completing) {
-                                    if (debug.on()) {
-                                        debugr.log("BUFFER_UNDERFLOW with EOF," +
-                                                " %d bytes non decrypted.", len);
-                                    }
-                                    // The channel won't send us any more data, and
-                                    // we are in underflow: we need to fail.
-                                    throw new IOException("BUFFER_UNDERFLOW with EOF, "
-                                            + len + " bytes non decrypted.");
-                                }
-                            } finally {
-                                readBufferLock.unlock();
-                            }
-                            // request more data and return.
-                            requestMoreDataIfNeeded();
-                            return;
-                        }
-                        if (complete && result.status() == Status.CLOSED) {
-                            if (debugr.on()) debugr.log("Closed: completing");
-                            outgoing(Utils.EMPTY_BB_LIST, true);
-                            // complete ALPN if not yet completed
-                            setALPN();
-                            requestMoreDataIfNeeded();
-                            return;
-                        }
-                        if (result.handshaking()) {
-                            if (debugr.on()) debugr.log("handshaking");
-                            if (doHandshake(result.handshakeStatus(), READER)) continue; // need unwrap
-                            else break; // doHandshake will have triggered the write scheduler if necessary
-                        } else {
-                            if (trySetALPN()) {
-                                resumeActivity();
-                            }
-                        }
-                    } catch (IOException ex) {
-                        Throwable cause = checkForHandshake(ex);
-                        errorCommon(cause);
-                        handleError(cause);
+                        // request more data and return.
+                        requestMoreDataIfNeeded();
                         return;
+                    }
+                    if (complete && result.status() == Status.CLOSED) {
+                        if (debugr.on()) debugr.log("Closed: completing");
+                        outgoing(Utils.EMPTY_BB_LIST, true);
+                        // complete ALPN if not yet completed
+                        setALPN();
+                        requestMoreDataIfNeeded();
+                        return;
+                    }
+                    if (result.handshaking()) {
+                        if (debugr.on()) debugr.log("handshaking");
+                        if (doHandshake(result.handshakeStatus(), READER)) continue; // need unwrap
+                        else break; // doHandshake will have triggered the write scheduler if necessary
+                    } else {
+                        if (trySetALPN()) {
+                            resumeActivity();
+                        }
                     }
                 }
                 if (!complete) {
