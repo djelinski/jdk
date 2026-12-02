@@ -37,7 +37,6 @@ import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLEngineResult.HandshakeStatus;
-import jdk.internal.net.http.common.SubscriberWrapper.SchedulingAction;
 import static javax.net.ssl.SSLEngineResult.HandshakeStatus.NOT_HANDSHAKING;
 import static javax.net.ssl.SSLEngineResult.HandshakeStatus.FINISHED;
 
@@ -107,9 +106,8 @@ public class SSLTube implements FlowTube {
                             FlowTube tube) {
             super(engine, executor, recycler, readSubscriber, tube);
         }
-        protected SchedulingAction enterReadScheduling() {
+        protected void enterReadScheduling() {
             readSubscriber.processPendingSubscriber();
-            return SchedulingAction.CONTINUE;
         }
         void connect(Flow.Subscriber<? super List<ByteBuffer>> downReader,
                      Flow.Subscriber<? super List<ByteBuffer>> downWriter) {

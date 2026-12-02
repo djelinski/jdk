@@ -25,8 +25,6 @@
 
 package jdk.internal.net.http.common;
 
-import jdk.internal.net.http.common.SubscriberWrapper.SchedulingAction;
-
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLEngineResult;
 import javax.net.ssl.SSLEngineResult.HandshakeStatus;
@@ -207,8 +205,7 @@ public class SSLFlowDelegate {
         alpnCF.complete(alpn);
     }
 
-    protected SchedulingAction enterReadScheduling() {
-        return SchedulingAction.CONTINUE;
+    protected void enterReadScheduling() {
     }
 
     protected Throwable checkForHandshake(Throwable t) {
@@ -257,8 +254,8 @@ public class SSLFlowDelegate {
             return recycler != null;
         }
 
-        protected SchedulingAction enterScheduling() {
-            return enterReadScheduling();
+        protected void enterScheduling() {
+            enterReadScheduling();
         }
 
         @Override

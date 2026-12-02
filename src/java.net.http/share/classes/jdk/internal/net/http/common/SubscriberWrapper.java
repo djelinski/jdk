@@ -60,8 +60,6 @@ public abstract class SubscriberWrapper
     final Logger debug =
             Utils.getDebugLogger(this::dbgString, Utils.DEBUG);
 
-    public enum SchedulingAction { CONTINUE, RETURN, RESCHEDULE }
-
     volatile Flow.Subscription upstreamSubscription;
     final SubscriptionBase downstreamSubscription;
     volatile boolean upstreamCompleted;
@@ -167,10 +165,8 @@ public abstract class SubscriberWrapper
     /**
      * Override this if anything needs to be done before checking for error
      * and processing the input queue.
-     * @return
      */
-    protected SchedulingAction enterScheduling() {
-        return SchedulingAction.CONTINUE;
+    protected void enterScheduling() {
     }
 
     protected boolean signalScheduling() {
@@ -269,15 +265,7 @@ public abstract class SubscriberWrapper
                     debug.log("DownstreamPusher: downstream is already completed");
                 return;
             }
-            switch (enterScheduling()) {
-                case CONTINUE: break;
-                case RESCHEDULE: pushScheduler.runOrSchedule(); return;
-                case RETURN: return;
-                default:
-                    errorRef.compareAndSet(null,
-                            new InternalError("unknown scheduling command"));
-                    break;
-            }
+            enterScheduling();
             // If there was an error, send it downstream.
             Throwable error = errorRef.get();
             if (error != null && outputQ.isEmpty()) {
