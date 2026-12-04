@@ -239,7 +239,6 @@ public class SSLFlowDelegate {
         volatile ByteBuffer readBuf;
         boolean completing;
         final ReentrantLock readBufferLock = new ReentrantLock();
-        final Logger debugr = Utils.getDebugLogger(this::dbgString, Utils.DEBUG);
 
         Reader() {
             super();
@@ -272,8 +271,8 @@ public class SSLFlowDelegate {
          */
         @Override
         public void incoming(List<ByteBuffer> buffers, boolean complete) {
-            if (debugr.on())
-                debugr.log("Adding %d bytes to read buffer",
+            if (debug.on())
+                debug.log("Adding %d bytes to read buffer",
                         Utils.remaining(buffers));
             addToReadBuf(buffers, complete);
             scheduler.runOrSchedule(exec);
@@ -301,11 +300,11 @@ public class SSLFlowDelegate {
         protected long upstreamWindowUpdate(long currentWindow, long downstreamQsize) {
             if (needsMoreData()) {
                 // run the scheduler to see if more data should be requested
-                if (debugr.on()) {
+                if (debug.on()) {
                     int remaining = readBuf.remaining();
                     if (remaining > TARGET_BUFSIZE) {
                         // just some logging to check how much we have in the read buffer
-                        debugr.log("readBuf has more than TARGET_BUFSIZE: %d",
+                        debug.log("readBuf has more than TARGET_BUFSIZE: %d",
                                 remaining);
                     }
                 }
@@ -351,7 +350,7 @@ public class SSLFlowDelegate {
         }
 
         void stop() {
-            if (debugr.on()) debugr.log("stop");
+            if (debug.on()) debug.log("stop");
             scheduler.stop();
         }
 
@@ -392,8 +391,8 @@ public class SSLFlowDelegate {
         // work function where it all happens
         final void processData() {
             try {
-                if (debugr.on())
-                    debugr.log("processData:"
+                if (debug.on())
+                    debug.log("processData:"
                             + " readBuf remaining:" + readBuf.remaining()
                             + ", state:" + states(handshakeState)
                             + ", engine handshake status:" + engine.getHandshakeStatus());
@@ -404,28 +403,28 @@ public class SSLFlowDelegate {
                     readBufferLock.lock();
                     try {
                         complete = this.completing;
-                        if (debugr.on()) debugr.log("Unwrapping: %s", readBuf.remaining());
+                        if (debug.on()) debug.log("Unwrapping: %s", readBuf.remaining());
                         // Unless there is a BUFFER_UNDERFLOW, we should try to
                         // unwrap any number of bytes. Set minBytesRequired to 0:
                         // we only need to do that if minBytesRequired is not already 0.
                         len = len > 0 ? minBytesRequired = 0 : len;
                         result = unwrapBuffer(readBuf);
                         len = readBuf.remaining();
-                        if (debugr.on()) {
-                            debugr.log("Unwrapped: result: %s", result.result);
-                            debugr.log("Unwrapped: consumed: %s", result.bytesConsumed());
+                        if (debug.on()) {
+                            debug.log("Unwrapped: result: %s", result.result);
+                            debug.log("Unwrapped: consumed: %s", result.bytesConsumed());
                         }
                     } finally {
                         readBufferLock.unlock();
                     }
                     if (result.bytesProduced() > 0) {
-                        if (debugr.on())
-                            debugr.log("sending %d", result.bytesProduced());
+                        if (debug.on())
+                            debug.log("sending %d", result.bytesProduced());
                         count.addAndGet(result.bytesProduced());
                         outgoing(result.destBuffer, false);
                     }
                     if (result.status() == Status.BUFFER_UNDERFLOW) {
-                        if (debugr.on()) debugr.log("BUFFER_UNDERFLOW");
+                        if (debug.on()) debug.log("BUFFER_UNDERFLOW");
                         // not enough data in the read buffer...
                         // no need to try to unwrap again unless we get more bytes
                         // than minBytesRequired = len in the read buffer.
@@ -439,7 +438,7 @@ public class SSLFlowDelegate {
                             if (readBuf.remaining() > len) continue;
                             else if (this.completing) {
                                 if (debug.on()) {
-                                    debugr.log("BUFFER_UNDERFLOW with EOF," +
+                                    debug.log("BUFFER_UNDERFLOW with EOF," +
                                             " %d bytes non decrypted.", len);
                                 }
                                 // The channel won't send us any more data, and
@@ -455,7 +454,7 @@ public class SSLFlowDelegate {
                         return;
                     }
                     if (complete && result.status() == Status.CLOSED) {
-                        if (debugr.on()) debugr.log("Closed: completing");
+                        if (debug.on()) debug.log("Closed: completing");
                         outgoing(Utils.EMPTY_BB_LIST, true);
                         // complete ALPN if not yet completed
                         setALPN();
@@ -463,7 +462,7 @@ public class SSLFlowDelegate {
                         return;
                     }
                     if (result.handshaking()) {
-                        if (debugr.on()) debugr.log("handshaking");
+                        if (debug.on()) debug.log("handshaking");
                         if (doHandshake(result.handshakeStatus(), READER)) continue; // need unwrap
                         else break; // doHandshake will have triggered the write scheduler if necessary
                     } else {
@@ -481,7 +480,7 @@ public class SSLFlowDelegate {
                     }
                 }
                 if (complete) {
-                    if (debugr.on()) debugr.log("completing");
+                    if (debug.on()) debug.log("completing");
                     // Complete the alpnCF, if not already complete, regardless of
                     // whether or not the ALPN is available, there will be no more
                     // activity.
@@ -533,7 +532,7 @@ public class SSLFlowDelegate {
                     case OK:
                         int size = dst.position();
                         if (debug.on()) {
-                            debugr.log("Decoded " + size + " bytes out of " + len
+                            debug.log("Decoded " + size + " bytes out of " + len
                                     + " into buffer of " + dst.capacity()
                                     + " remaining to decode: " + src.remaining());
                         }
@@ -567,7 +566,6 @@ public class SSLFlowDelegate {
         // queues of buffers received from upstream waiting
         // to be processed by the SSLEngine
         final List<ByteBuffer> writeList;
-        final Logger debugw =  Utils.getDebugLogger(this::dbgString, Utils.DEBUG);
         volatile boolean completing;
         boolean completed; // only accessed in processData
 
@@ -582,14 +580,14 @@ public class SSLFlowDelegate {
             assert complete ? buffers == Utils.EMPTY_BB_LIST : true;
             assert buffers != Utils.EMPTY_BB_LIST ? complete == false : true;
             if (complete) {
-                if (debugw.on()) debugw.log("adding SENTINEL");
+                if (debug.on()) debug.log("adding SENTINEL");
                 completing = true;
                 writeList.add(SENTINEL);
             } else {
                 writeList.addAll(buffers);
             }
-            if (debugw.on())
-                debugw.log("added " + buffers.size()
+            if (debug.on())
+                debug.log("added " + buffers.size()
                            + " (" + Utils.remaining(buffers)
                            + " bytes) to the writeList");
             scheduler.runOrSchedule();
@@ -600,7 +598,7 @@ public class SSLFlowDelegate {
         }
 
         protected void onSubscribe() {
-            if (debugw.on()) debugw.log("onSubscribe initiating handshaking");
+            if (debug.on()) debug.log("onSubscribe initiating handshaking");
             addData(HS_TRIGGER);  // initiates handshaking
         }
 
@@ -609,7 +607,7 @@ public class SSLFlowDelegate {
         }
 
         void stop() {
-            if (debugw.on()) debugw.log("stop");
+            if (debug.on()) debug.log("stop");
             scheduler.stop();
         }
 
@@ -652,8 +650,8 @@ public class SSLFlowDelegate {
             boolean completing = isCompleting();
 
             try {
-                if (debugw.on())
-                    debugw.log("processData, writeList remaining:"
+                if (debug.on())
+                    debug.log("processData, writeList remaining:"
                                 + Utils.synchronizedRemaining(writeList) + ", hsTriggered:"
                                 + hsTriggered() + ", needWrap:" + needWrap());
 
@@ -661,8 +659,8 @@ public class SSLFlowDelegate {
                     if (scheduler.isStopped()) return;
                     ByteBuffer[] outbufs = writeList.toArray(Utils.EMPTY_BB_ARRAY);
                     EngineResult result = wrapBuffers(outbufs);
-                    if (debugw.on())
-                        debugw.log("wrapBuffer returned %s", result.result);
+                    if (debug.on())
+                        debug.log("wrapBuffer returned %s", result.result);
 
                     if (result.status() == Status.CLOSED) {
                         if (!upstreamCompleted) {
@@ -683,7 +681,7 @@ public class SSLFlowDelegate {
 
                     boolean handshaking = false;
                     if (result.handshaking()) {
-                        if (debugw.on()) debugw.log("handshaking");
+                        if (debug.on()) debug.log("handshaking");
                         doHandshake(result.handshakeStatus(), WRITER);  // ok to ignore return
                         handshaking = true;
                     } else {
@@ -736,8 +734,8 @@ public class SSLFlowDelegate {
         @SuppressWarnings("fallthrough")
         EngineResult wrapBuffers(ByteBuffer[] src) throws SSLException {
             long len = Utils.remaining(src);
-            if (debugw.on())
-                debugw.log("wrapping " + len + " bytes");
+            if (debug.on())
+                debug.log("wrapping " + len + " bytes");
 
             ByteBuffer dst = writeBuffer;
             if (dst == null) dst = writeBuffer = getNetBuffer();
@@ -746,12 +744,12 @@ public class SSLFlowDelegate {
 
             while (true) {
                 SSLEngineResult sslResult = engine.wrap(src, dst);
-                if (debugw.on()) debugw.log("SSLResult: " + sslResult);
+                if (debug.on()) debug.log("SSLResult: " + sslResult);
                 switch (lastWrappedStatus = sslResult.getStatus()) {
                     case BUFFER_OVERFLOW:
                         // Shouldn't happen. We allocated buffer with packet size
                         // get it again if net buffer size was changed
-                        if (debugw.on()) debugw.log("BUFFER_OVERFLOW");
+                        if (debug.on()) debug.log("BUFFER_OVERFLOW");
                         int netSize = packetBufferSize
                                 = engine.getSession().getPacketBufferSize();
                         ByteBuffer b = writeBuffer = ByteBuffer.allocate(netSize + dst.position());
@@ -760,7 +758,7 @@ public class SSLFlowDelegate {
                         dst = b;
                         break; // try again
                     case CLOSED:
-                        if (debugw.on()) debugw.log("CLOSED");
+                        if (debug.on()) debug.log("CLOSED");
                         // fallthrough. There could be some remaining data in dst.
                         // CLOSED will be handled by the caller.
                     case OK:
@@ -782,8 +780,8 @@ public class SSLFlowDelegate {
                             dest = dst;
                             writeBuffer = null;
                         }
-                        if (debugw.on())
-                            debugw.log("OK => produced: %d bytes into %d, not wrapped: %d",
+                        if (debug.on())
+                            debug.log("OK => produced: %d bytes into %d, not wrapped: %d",
                                        dest.remaining(),  dest.capacity(), Utils.remaining(src));
                         return new EngineResult(sslResult, dest);
                     case BUFFER_UNDERFLOW:
@@ -793,8 +791,8 @@ public class SSLFlowDelegate {
                         if (debug.on()) debug.log("BUFFER_UNDERFLOW");
                         return new EngineResult(sslResult);
                     default:
-                        if (debugw.on())
-                            debugw.log("result: %s", sslResult.getStatus());
+                        if (debug.on())
+                            debug.log("result: %s", sslResult.getStatus());
                         assert false : "result:" + sslResult.getStatus();
                 }
             }
@@ -806,8 +804,8 @@ public class SSLFlowDelegate {
 
         private void sendResultBytes(EngineResult result) {
             if (result.bytesProduced() > 0) {
-                if (debugw.on())
-                    debugw.log("Sending %d bytes downstream",
+                if (debug.on())
+                    debug.log("Sending %d bytes downstream",
                                result.bytesProduced());
                 outgoing(result.destBuffer, false);
             }
