@@ -412,7 +412,6 @@ public class SSLFlowDelegate {
                         len = readBuf.remaining();
                         if (debug.on()) {
                             debug.log("Unwrapped: result: %s", result.result);
-                            debug.log("Unwrapped: consumed: %s", result.bytesConsumed());
                         }
                     } finally {
                         readBufferLock.unlock();
