@@ -101,8 +101,7 @@ public class SSLFlowDelegate {
     final Logger debug =
             Utils.getDebugLogger(this::dbgString, Utils.DEBUG);
 
-    private static final ByteBuffer SENTINEL = Utils.EMPTY_BYTEBUFFER;
-    private static final ByteBuffer HS_TRIGGER = ByteBuffer.allocate(0);
+    private static final ByteBuffer HS_TRIGGER = Utils.EMPTY_BYTEBUFFER;
     // When handshake is in progress trying to wrap may produce no bytes.
     private static final ByteBuffer NOTHING = ByteBuffer.allocate(0);
 
@@ -579,9 +578,8 @@ public class SSLFlowDelegate {
             assert complete ? buffers == Utils.EMPTY_BB_LIST : true;
             assert buffers != Utils.EMPTY_BB_LIST ? complete == false : true;
             if (complete) {
-                if (debug.on()) debug.log("adding SENTINEL");
+                if (debug.on()) debug.log("completing");
                 completing = true;
-                writeList.add(SENTINEL);
             } else {
                 writeList.addAll(buffers);
             }
@@ -627,34 +625,16 @@ public class SSLFlowDelegate {
                 return super.upstreamWindowUpdate(currentWindow, downstreamQsize);
         }
 
-        private boolean hsTriggered() {
-            synchronized (writeList) {
-                for (ByteBuffer b : writeList)
-                    if (b == HS_TRIGGER)
-                        return true;
-                return false;
-            }
-        }
-
-        void triggerWrite() {
-            synchronized (writeList) {
-                if (writeList.isEmpty()) {
-                    writeList.add(HS_TRIGGER);
-                }
-            }
-            scheduler.runOrSchedule();
-        }
-
         private void processData() {
             boolean completing = isCompleting();
 
             try {
                 if (debug.on())
                     debug.log("processData, writeList remaining:"
-                                + Utils.synchronizedRemaining(writeList) + ", hsTriggered:"
-                                + hsTriggered() + ", needWrap:" + needWrap());
+                            + writeList.size()
+                            +  ", needWrap:" + needWrap());
 
-                while (Utils.synchronizedRemaining(writeList) > 0 || hsTriggered() || needWrap()) {
+                while (!writeList.isEmpty() || needWrap()) {
                     if (scheduler.isStopped()) return;
                     ByteBuffer[] outbufs = writeList.toArray(Utils.EMPTY_BB_ARRAY);
                     EngineResult result = wrapBuffers(outbufs);
@@ -674,7 +654,6 @@ public class SSLFlowDelegate {
                         if (!completing && !completed) {
                             completing = this.completing = true;
                             // There could still be some outgoing data in outbufs.
-                            writeList.add(SENTINEL);
                         }
                     }
 
@@ -698,16 +677,11 @@ public class SSLFlowDelegate {
                         }
                     }
                 }
-                if (completing && Utils.synchronizedRemaining(writeList) == 0) {
+                if (completing && writeList.isEmpty()) {
                     if (!completed) {
                         completed = true;
-                        writeList.clear();
                         outgoing(Utils.EMPTY_BB_LIST, true);
                     }
-                    return;
-                }
-                if (writeList.isEmpty() && needWrap()) {
-                    writer.addData(HS_TRIGGER);
                 }
             } catch (Throwable ex) {
                 ex = checkForHandshake(ex);
@@ -867,7 +841,7 @@ public class SSLFlowDelegate {
             Iterator<ByteBuffer> iter = l.iterator();
             while (iter.hasNext()) {
                 ByteBuffer b = iter.next();
-                if (!b.hasRemaining() && b != SENTINEL) {
+                if (!b.hasRemaining()) {
                     iter.remove();
                 }
             }
@@ -950,7 +924,7 @@ public class SSLFlowDelegate {
                 return false;  // executeTasks will resume activity
             case NEED_WRAP:
                 if (caller == READER) {
-                    writer.triggerWrite();
+                    writer.schedule();
                     return false;
                 }
                 break;

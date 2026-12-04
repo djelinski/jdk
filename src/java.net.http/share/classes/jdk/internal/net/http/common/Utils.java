@@ -873,13 +873,6 @@ public final class Utils {
         return -1L;
     }
 
-    public static long synchronizedRemaining(List<ByteBuffer> bufs) {
-        if (bufs == null) return 0L;
-        synchronized (bufs) {
-            return remaining(bufs);
-        }
-    }
-
     public static long remaining(List<ByteBuffer> bufs, long max) {
         if (bufs == null) return 0;
         long remain = 0;
