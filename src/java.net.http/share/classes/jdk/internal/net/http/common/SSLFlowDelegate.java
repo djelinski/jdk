@@ -641,6 +641,9 @@ public class SSLFlowDelegate {
                     if (debug.on())
                         debug.log("wrapBuffer returned %s", result.result);
 
+                    cleanList(writeList); // tidy up the source list
+                    sendResultBytes(result);
+
                     if (result.status() == Status.CLOSED) {
                         if (!upstreamCompleted) {
                             upstreamCompleted = true;
@@ -667,8 +670,6 @@ public class SSLFlowDelegate {
                             resumeActivity();
                         }
                     }
-                    cleanList(writeList); // tidy up the source list
-                    sendResultBytes(result);
                     if (handshaking) {
                         if (!completing && needWrap()) {
                             continue;
