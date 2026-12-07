@@ -85,10 +85,6 @@ public class WrapperTest {
             if (complete) System.out.println("Filter2.complete");
             outgoing(out, complete);
         }
-
-        protected long windowUpdate(long currval) {
-            return currval == 0 ? 1 : 0;
-        }
     }
 
     volatile int filter1Calls = 0; // every third call we insert hi pri data
@@ -118,10 +114,6 @@ public class WrapperTest {
             // pass data thru
             if (complete) System.out.println("Filter1.complete");
             outgoing(in, complete);
-        }
-
-        protected long windowUpdate(long currval) {
-            return currval == 0 ? 1 : 0;
         }
     }
 
