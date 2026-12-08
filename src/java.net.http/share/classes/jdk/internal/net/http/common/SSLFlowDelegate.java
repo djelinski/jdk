@@ -713,8 +713,8 @@ public class SSLFlowDelegate {
                         // Shouldn't happen. We allocated buffer with packet size
                         // get it again if net buffer size was changed
                         if (debug.on()) debug.log("BUFFER_OVERFLOW");
-                        int netSize = packetBufferSize
-                                = engine.getSession().getPacketBufferSize();
+                        int netSize =
+                                engine.getSession().getPacketBufferSize();
                         ByteBuffer b = writeBuffer = ByteBuffer.allocate(netSize + dst.position());
                         dst.flip();
                         b.put(dst);
@@ -978,7 +978,6 @@ public class SSLFlowDelegate {
     boolean trySetALPN() {
         // complete ALPN CF if needed.
         if ((handshakeState.getAndSet(NOT_HANDSHAKING) & ~DOING_TASKS) == HANDSHAKING) {
-            packetBufferSize = engine.getSession().getPacketBufferSize();
             setALPN();
             return true;
         }
@@ -1067,14 +1066,8 @@ public class SSLFlowDelegate {
         }
     }
 
-    // The maximum network buffer size negotiated during
-    // the handshake. Usually 16K.
-    volatile int packetBufferSize;
     final ByteBuffer getNetBuffer() {
-        int netSize = packetBufferSize;
-        if (netSize <= 0) {
-            packetBufferSize = netSize = engine.getSession().getPacketBufferSize();
-        }
+        int netSize = engine.getSession().getPacketBufferSize();
         return ByteBuffer.allocate(netSize);
     }
 
