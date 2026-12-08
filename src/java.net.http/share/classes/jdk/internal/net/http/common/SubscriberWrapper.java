@@ -321,15 +321,6 @@ public abstract class SubscriberWrapper
             checkCompletion();
         }
     }
-
-    final int outputQueueSize() {
-        return outputQ.size();
-    }
-
-    final boolean hasNoOutputData() {
-        return outputQ.isEmpty();
-    }
-
     void upstreamWindowUpdate() {
         if (pushScheduler.isStopped()) return;
         long downstreamQueueSize = outputQ.size();
@@ -381,16 +372,6 @@ public abstract class SubscriberWrapper
      */
     protected long initialUpstreamDemand() {
         return 1;
-    }
-
-    protected void requestMore() {
-        if (upstreamWindow.get() == 0) {
-            upstreamRequest(1);
-        }
-    }
-
-    public long upstreamWindow() {
-        return upstreamWindow.get();
     }
 
     @Override

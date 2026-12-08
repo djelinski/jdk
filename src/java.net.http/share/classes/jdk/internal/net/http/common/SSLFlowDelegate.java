@@ -297,19 +297,22 @@ public class SSLFlowDelegate {
 
         @Override
         protected long upstreamWindowUpdate(long currentWindow, long downstreamQsize) {
-            if (needsMoreData()) {
-                // run the scheduler to see if more data should be requested
-                if (debug.on()) {
-                    int remaining = readBuf.remaining();
-                    if (remaining > TARGET_BUFSIZE) {
-                        // just some logging to check how much we have in the read buffer
-                        debug.log("readBuf has more than TARGET_BUFSIZE: %d",
-                                remaining);
-                    }
-                }
-                scheduler.runOrSchedule();
+            if (!needsMoreData() || downstreamQsize > 0) {
+                return 0;
             }
-            return 0; // we will request more from the scheduler loop (processData).
+            if (debug.on()) {
+                int remaining = readBuf.remaining();
+                if (remaining > TARGET_BUFSIZE) {
+                    // just some logging to check how much we have in the read buffer
+                    debug.log("readBuf has more than TARGET_BUFSIZE: %d",
+                            remaining);
+                }
+            }
+            if (currentWindow == 0) {
+                return 1;
+            } else {
+                return 0;
+            }
         }
 
         // readBuf is kept ready for reading outside of this method
@@ -365,26 +368,14 @@ public class SSLFlowDelegate {
         //  - we have a subscription from upstream
         //  - and we don't have enough data to decrypt in the read buffer
         //  - *and* - either we're handshaking, and more data is required (NEED_UNWRAP),
-        //          - or we have demand from downstream, but we have nothing decrypted
-        //            to forward downstream.
+        //          - or we have demand from downstream.
         boolean needsMoreData() {
             if (upstreamSubscription != null && readBuf.remaining() <= minBytesRequired &&
                     (engine.getHandshakeStatus() == HandshakeStatus.NEED_UNWRAP
-                            || !downstreamSubscription.demand.isFulfilled() && hasNoOutputData())) {
+                            || !downstreamSubscription.demand.isFulfilled())) {
                 return true;
             }
             return false;
-        }
-
-        // If the readBuf has not enough data, and we either need to
-        // unwrap (handshaking) or we have demand from downstream,
-        // then request more data
-        void requestMoreDataIfNeeded() {
-            if (needsMoreData()) {
-                // request more will only request more if our
-                // demand from upstream is fulfilled
-                requestMore();
-            }
         }
 
         // work function where it all happens
@@ -448,7 +439,7 @@ public class SSLFlowDelegate {
                             readBufferLock.unlock();
                         }
                         // request more data and return.
-                        requestMoreDataIfNeeded();
+                        upstreamWindowUpdate();
                         return;
                     }
                     if (complete && result.status() == Status.CLOSED) {
@@ -456,7 +447,6 @@ public class SSLFlowDelegate {
                         outgoing(Utils.EMPTY_BB_LIST, true);
                         // complete ALPN if not yet completed
                         setALPN();
-                        requestMoreDataIfNeeded();
                         return;
                     }
                     if (result.handshaking()) {
@@ -485,7 +475,7 @@ public class SSLFlowDelegate {
                     setALPN();
                     outgoing(Utils.EMPTY_BB_LIST, true);
                 } else {
-                    requestMoreDataIfNeeded();
+                    upstreamWindowUpdate();
                 }
             } catch (Throwable ex) {
                 ex = checkForHandshake(ex);
