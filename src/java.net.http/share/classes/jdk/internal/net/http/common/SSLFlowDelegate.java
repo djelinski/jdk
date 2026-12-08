@@ -495,13 +495,12 @@ public class SSLFlowDelegate {
                     case BUFFER_OVERFLOW:
                         // may happen if app size buffer was changed, or if
                         // our 'adaptiveBufferSize' guess was too small for
-                        // the current payload. In that case, update the
-                        // value of applicationBufferSize, and allocate a
-                        // buffer of that size, which we are sure will be
+                        // the current payload. In that case, allocate a buffer
+                        // of applicationBufferSize, which we are sure will be
                         // big enough to decode whatever needs to be
                         // decoded. We will later update adaptiveBufferSize
                         // in OK: below.
-                        int appSize = applicationBufferSize =
+                        int appSize =
                                 engine.getSession().getApplicationBufferSize();
                         ByteBuffer b = ByteBuffer.allocate(appSize + dst.position());
                         dst.flip();
@@ -979,7 +978,6 @@ public class SSLFlowDelegate {
     boolean trySetALPN() {
         // complete ALPN CF if needed.
         if ((handshakeState.getAndSet(NOT_HANDSHAKING) & ~DOING_TASKS) == HANDSHAKING) {
-            applicationBufferSize = engine.getSession().getApplicationBufferSize();
             packetBufferSize = engine.getSession().getPacketBufferSize();
             setALPN();
             return true;
@@ -1080,11 +1078,8 @@ public class SSLFlowDelegate {
         return ByteBuffer.allocate(netSize);
     }
 
-    // The maximum application buffer size negotiated during
-    // the handshake. Usually close to 16K.
-    volatile int applicationBufferSize;
-    // Despite of the maximum applicationBufferSize negotiated
-    // above, TLS records usually have a much smaller payload.
+    // Despite of the maximum applicationBufferSize,
+    // TLS records usually have a much smaller payload.
     // The adaptativeAppBufferSize records the max payload
     // ever decoded, and we use that as a guess for how big
     // a buffer we will need for the next payload.
@@ -1092,16 +1087,9 @@ public class SSLFlowDelegate {
     // nothing...
     volatile int adaptiveAppBufferSize;
     final ByteBuffer getAppBuffer() {
-        int appSize = applicationBufferSize;
-        if (appSize <= 0) {
-            applicationBufferSize = appSize
-                    = engine.getSession().getApplicationBufferSize();
-        }
         int size = adaptiveAppBufferSize;
         if (size <= 0) {
             size = 512; // start with 512 this is usually enough for handshaking / headers
-        } else if (size > appSize) {
-            size = appSize;
         }
         // will cause a BUFFER_OVERFLOW if not big enough, but
         // that's OK.
