@@ -320,18 +320,18 @@ public class SSLFlowDelegate {
             assert Utils.remaining(buffers) > 0 || buffers.isEmpty();
             readBufferLock.lock();
             try {
+                readBuf.compact();
                 for (ByteBuffer buf : buffers) {
-                    readBuf.compact();
                     while (readBuf.remaining() < buf.remaining())
                         reallocReadBuf();
                     readBuf.put(buf);
-                    readBuf.flip();
                     // should be safe to call inside lock
                     // since the only implementation
                     // offers the buffer to an unbounded queue.
                     // WARNING: do not touch buf after this point!
                     if (recycler != null) recycler.accept(buf);
                 }
+                readBuf.flip();
                 if (complete) {
                     this.completing = complete;
                     minBytesRequired = 0;
