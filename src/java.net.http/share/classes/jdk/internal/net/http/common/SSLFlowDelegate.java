@@ -502,10 +502,9 @@ public class SSLFlowDelegate {
                         // in OK: below.
                         int appSize =
                                 engine.getSession().getApplicationBufferSize();
-                        ByteBuffer b = ByteBuffer.allocate(appSize + dst.position());
-                        dst.flip();
-                        b.put(dst);
-                        dst = b;
+                        assert dst.position() == 0;
+                        assert dst.remaining() < appSize;
+                        dst = ByteBuffer.allocate(appSize);
                         break;
                     case CLOSED:
                         assert dst.position() == 0;
@@ -715,10 +714,9 @@ public class SSLFlowDelegate {
                         if (debug.on()) debug.log("BUFFER_OVERFLOW");
                         int netSize =
                                 engine.getSession().getPacketBufferSize();
-                        ByteBuffer b = writeBuffer = ByteBuffer.allocate(netSize + dst.position());
-                        dst.flip();
-                        b.put(dst);
-                        dst = b;
+                        assert dst.position() == 0;
+                        assert dst.remaining() < netSize;
+                        dst = writeBuffer = ByteBuffer.allocate(netSize);
                         break; // try again
                     case CLOSED:
                         if (debug.on()) debug.log("CLOSED");
