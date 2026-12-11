@@ -500,7 +500,11 @@ public class SSLFlowDelegate {
                         assert dst.position() == 0;
                         src.position(src.limit());
                         completing = true;
-                        return doClosure(new EngineResult(sslResult));
+                        if (debug.on())
+                            debug.log("closed(%s): %s [isOutboundDone: %s, isInboundDone: %s]",
+                                      sslResult, engine.getHandshakeStatus(),
+                                      engine.isOutboundDone(), engine.isInboundDone());
+                        return new EngineResult(sslResult);
                     case BUFFER_UNDERFLOW:
                         // handled implicitly by compaction/reallocation of readBuf
                         assert dst.position() == 0;
@@ -588,7 +592,7 @@ public class SSLFlowDelegate {
 
         @Override
         public boolean closing() {
-            return engine.isInboundDone();
+            return engine.isOutboundDone();
         }
 
         private boolean isCompleting() {
@@ -611,6 +615,9 @@ public class SSLFlowDelegate {
                     debug.log("processData, writeList remaining:"
                             + writeList.size()
                             +  ", needWrap:" + needWrap());
+                if (writeList.isEmpty() && completing) {
+                    engine.closeOutbound(); // may set needWrap
+                }
 
                 while (!writeList.isEmpty() || needWrap()) {
                     if (scheduler.isStopped()) return;
@@ -622,41 +629,32 @@ public class SSLFlowDelegate {
                     cleanList(writeList); // tidy up the source list
                     sendResultBytes(result);
 
+                    if (writeList.isEmpty() && completing) {
+                        engine.closeOutbound();
+                    }
                     if (result.status() == Status.CLOSED) {
-                        if (!upstreamCompleted) {
-                            upstreamCompleted = true;
-                            upstreamSubscription.cancel();
-                            // complete ALPN if not yet completed
-                            setALPN();
-                        }
-                        if (result.bytesProduced() <= 0)
-                            return;
-
-                        if (!completing && !completed) {
-                            completing = this.completing = true;
-                            // There could still be some outgoing data in outbufs.
-                        }
+                        break;
                     }
 
-                    boolean handshaking = false;
                     if (result.handshaking()) {
                         if (debug.on()) debug.log("handshaking");
                         doHandshake(result.handshakeStatus(), WRITER);  // ok to ignore return
-                        handshaking = true;
+                        if (!needWrap()) {
+                            return;
+                        }
                     } else {
                         if (trySetALPN()) {
                             resumeActivity();
                         }
                     }
-                    if (handshaking) {
-                        if (!completing && needWrap()) {
-                            continue;
-                        } else {
-                            return;
-                        }
-                    }
                 }
-                if (completing && writeList.isEmpty()) {
+                if (engine.isOutboundDone()) {
+                    if (!upstreamCompleted) {
+                        upstreamCompleted = true;
+                        upstreamSubscription.cancel();
+                        // complete ALPN if not yet completed
+                        setALPN();
+                    }
                     if (!completed) {
                         completed = true;
                         outgoing(Utils.EMPTY_BB_LIST, true);
@@ -970,24 +968,6 @@ public class SSLFlowDelegate {
             return true;
         }
         return false;
-    }
-
-    EngineResult doClosure(EngineResult r) throws IOException {
-        if (debug.on())
-            debug.log("doClosure(%s): %s [isOutboundDone: %s, isInboundDone: %s]",
-                      r.result, engine.getHandshakeStatus(),
-                      engine.isOutboundDone(), engine.isInboundDone());
-        if (debug.on()) debug.log("doClosure: close_notify received");
-        engine.closeOutbound();
-        if (engine.getHandshakeStatus() == HandshakeStatus.NEED_WRAP) {
-            // we have received TLS close_notify and need to send
-            // an acknowledgement back. We're calling doHandshake
-            // to finish the close handshake.
-            if (!writer.scheduler.isStopped()) {
-                doHandshake(HandshakeStatus.NEED_WRAP, READER);
-            }
-        }
-        return r;
     }
 
     /**
