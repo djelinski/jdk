@@ -565,7 +565,7 @@ public class SSLTube implements FlowTube {
         // In that case we will want to raise an exception.
         if (handshaking()
                 && (sslDelegate == null
-                || !sslDelegate.closeNotifyReceived())) {
+                || !engine.isInboundDone())) {
             return "Remote host terminated the handshake";
         }
         // The initial handshake may not have been started yet.

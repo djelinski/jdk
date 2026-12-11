@@ -111,7 +111,6 @@ public class SSLFlowDelegate {
     final SSLEngine engine;
     final String tubeName; // hack
     final CompletableFuture<String> alpnCF; // completes on initial handshake
-    volatile boolean close_notify_received;
     final CompletableFuture<Void> readerCF;
     final CompletableFuture<Void> writerCF;
     final CompletableFuture<Void> stopCF;
@@ -159,15 +158,6 @@ public class SSLFlowDelegate {
         // connect the Reader to the downReader and the
         // Writer to the downWriter.
         connect(downReader, downWriter);
-    }
-
-    /**
-     * Returns true if the SSLFlowDelegate has detected a TLS
-     * close_notify from the server.
-     * @return true, if a close_notify was detected.
-     */
-    public boolean closeNotifyReceived() {
-        return close_notify_received;
     }
 
     /**
@@ -258,7 +248,7 @@ public class SSLFlowDelegate {
 
         @Override
         public boolean closing() {
-            return closeNotifyReceived();
+            return engine.isInboundDone();
         }
 
         public final String dbgString() {
@@ -598,7 +588,7 @@ public class SSLFlowDelegate {
 
         @Override
         public boolean closing() {
-            return closeNotifyReceived();
+            return engine.isInboundDone();
         }
 
         private boolean isCompleting() {
@@ -988,7 +978,6 @@ public class SSLFlowDelegate {
                       r.result, engine.getHandshakeStatus(),
                       engine.isOutboundDone(), engine.isInboundDone());
         if (debug.on()) debug.log("doClosure: close_notify received");
-        close_notify_received = true;
         engine.closeOutbound();
         if (engine.getHandshakeStatus() == HandshakeStatus.NEED_WRAP) {
             // we have received TLS close_notify and need to send
