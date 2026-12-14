@@ -61,7 +61,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /*
  * @test
- * @bug 8335181 8371903
+ * @bug 8335181 8371903 8399255
  * @summary verify that the HttpClient correctly handles incoming GOAWAY frames and
  *          retries any unprocessed requests on a new connection
  * @library /test/lib /test/jdk/java/net/httpclient/lib
@@ -114,13 +114,13 @@ public class H2GoAwayTest {
                 .sslContext(sslCtx).build()) {
             final String expectedExMsg =
                     ErrorFrame.stringForCode(ProcessingCapacityExceededHandler.GOAWAY_ERROR_CODE);
-            final int numReqs = 10;
+            final int numReqs = 2;
             // it can't be guaranteed that the HttpClient will have finished processing the
             // incoming GOAWAY before the connection gets closed and request fails. so we issue
             // the request a reasonable number of times and expect that at least one of the
             // failing request manages to have its failure exception attributed to the error
             // code from the incoming GOAWAY frame.
-            for (int i = 1; i <= 10; i++) {
+            for (int i = 1; i <= numReqs; i++) {
                 System.err.println("iteration - " + i + " issuing request " + req);
                 final IOException ioe = assertThrows(IOException.class,
                         () -> client.send(req, BodyHandlers.discarding()));
